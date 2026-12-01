@@ -1,0 +1,1170 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sudoku – Logická hra v češtině</title>
+    <!-- Načtení Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <!-- Písmo Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Mřížka Sudoku 9x9 */
+        .sudoku-grid {
+            display: grid;
+            grid-template-columns: repeat(9, 1fr);
+            grid-template-rows: repeat(9, 1fr);
+            aspect-ratio: 1 / 1;
+            width: 100%;
+            max-width: 500px;
+            border: 3px solid #1e293b;
+            border-radius: 0.75rem;
+            overflow: hidden;
+            box-shadow: 0 12px 30px -5px rgba(15, 23, 42, 0.15);
+        }
+
+        .dark .sudoku-grid {
+            border-color: #64748b;
+            box-shadow: 0 12px 30px -5px rgba(0, 0, 0, 0.55);
+        }
+
+        .sudoku-cell {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            border-right: 1px solid #cbd5e1;
+            border-bottom: 1px solid #cbd5e1;
+            transition: background-color 0.12s ease, transform 0.15s ease;
+        }
+
+        .dark .sudoku-cell {
+            border-right-color: #334155;
+            border-bottom-color: #334155;
+        }
+
+        /* Silnější okraje pro 3x3 čtverce */
+        .sudoku-cell[data-col="2"],
+        .sudoku-cell[data-col="5"] {
+            border-right: 2.5px solid #1e293b;
+        }
+
+        .dark .sudoku-cell[data-col="2"],
+        .dark .sudoku-cell[data-col="5"] {
+            border-right: 2.5px solid #64748b;
+        }
+
+        .sudoku-cell[data-row="2"],
+        .sudoku-cell[data-row="5"] {
+            border-bottom: 2.5px solid #1e293b;
+        }
+
+        .dark .sudoku-cell[data-row="2"],
+        .dark .sudoku-cell[data-row="5"] {
+            border-bottom: 2.5px solid #64748b;
+        }
+
+        .sudoku-cell[data-col="8"] { border-right: none; }
+        .sudoku-cell[data-row="8"] { border-bottom: none; }
+
+        /* Mřížka 3x3 pro poznámky uvnitř buňky */
+        .notes-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-rows: repeat(3, 1fr);
+            width: 100%;
+            height: 100%;
+            padding: 2px;
+            pointer-events: none;
+        }
+
+        .note-num {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: clamp(0.52rem, 1.8vw, 0.7rem);
+            line-height: 1;
+            font-weight: 600;
+        }
+
+        /* Animace při dokončení řádku, sloupce nebo bloku */
+        @keyframes unitCompleteWave {
+            0% { background-color: rgba(16, 185, 129, 0.45); transform: scale(0.95); }
+            50% { background-color: rgba(16, 185, 129, 0.25); transform: scale(1.03); }
+            100% { transform: scale(1); }
+        }
+
+        .cell-wave {
+            animation: unitCompleteWave 0.55s ease-out;
+        }
+
+        /* Animace chyby */
+        @keyframes shakeError {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-4px); }
+            75% { transform: translateX(4px); }
+        }
+
+        .cell-error-shake {
+            animation: shakeError 0.28s ease-in-out;
+        }
+
+        /* Konfety při výhře */
+        @keyframes confettiFall {
+            0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
+            100% { transform: translateY(340px) rotate(720deg); opacity: 0; }
+        }
+
+        .confetti-piece {
+            position: absolute;
+            width: 8px;
+            height: 12px;
+            border-radius: 2px;
+            animation: confettiFall 2.4s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col items-center justify-between p-3 sm:p-6 transition-colors duration-200">
+
+    <!-- HORNÍ LIŠTA -->
+    <header class="w-full max-w-4xl flex items-center justify-between gap-3 mb-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3 rounded-2xl shadow-sm">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-extrabold text-xl shadow-md shadow-indigo-500/20">
+                9×9
+            </div>
+            <div>
+                <h1 class="text-lg sm:text-xl font-extrabold tracking-tight">Sudoku</h1>
+                <p class="text-xs text-slate-500 dark:text-slate-400">Trénink logiky a soustředění</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <!-- Přepínač zvuku -->
+            <button id="sound-btn" title="Zapnout / vypnout zvuky" class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition">
+                <span id="sound-icon">🔊</span>
+            </button>
+
+            <!-- Přepínač světlý / tmavý režim -->
+            <button id="theme-btn" title="Přepnout světlý / tmavý režim" class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5 text-sm font-medium">
+                <span id="theme-icon">🌙</span>
+                <span class="hidden sm:inline" id="theme-label">Tmavý režim</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- HLAVNÍ HERNÍ PLOCHA -->
+    <main class="w-full max-w-4xl flex-1 flex flex-col items-center justify-center">
+
+        <!-- Výběr obtížnosti + Nová hra -->
+        <div class="w-full max-w-[500px] lg:max-w-4xl flex flex-wrap items-center justify-between gap-3 mb-3">
+            <div class="flex items-center gap-1.5 bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm w-full sm:w-auto justify-between sm:justify-start">
+                <button data-diff="easy" class="diff-btn flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition bg-indigo-600 text-white shadow-sm">
+                    Lehká
+                </button>
+                <button data-diff="medium" class="diff-btn flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                    Střední
+                </button>
+                <button data-diff="hard" class="diff-btn flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                    Těžká
+                </button>
+                <button data-diff="expert" class="diff-btn flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                    Expert
+                </button>
+            </div>
+
+            <!-- Stavový řádek: Chyby a Časomíra -->
+            <div class="flex items-center justify-between sm:justify-end gap-4 w-full sm:w-auto bg-white dark:bg-slate-900 px-4 py-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm text-xs sm:text-sm">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-slate-500 dark:text-slate-400 font-medium">Chyby:</span>
+                    <span id="mistakes-display" class="font-extrabold text-slate-800 dark:text-slate-100">0 / 3</span>
+                </div>
+
+                <div class="h-4 w-[1px] bg-slate-200 dark:bg-slate-700"></div>
+
+                <div class="flex items-center gap-2">
+                    <span class="text-slate-500 dark:text-slate-400 font-medium">Čas:</span>
+                    <span id="timer-display" class="font-mono font-extrabold text-slate-800 dark:text-slate-100 w-12 text-center">00:00</span>
+                    <button id="pause-btn" title="Pozastavit hru" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 flex items-center justify-center text-xs transition">
+                        ⏸️
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- MŘÍŽKA + OVLÁDACÍ PANEL -->
+        <div class="w-full flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6">
+
+            <!-- Levá část: Herní mřížka 9x9 -->
+            <div class="relative w-full max-w-[500px] flex justify-center">
+                <div id="sudoku-grid" class="sudoku-grid bg-white dark:bg-slate-900"></div>
+
+                <!-- Překryvná obrazovka při pauze -->
+                <div id="pause-overlay" class="hidden absolute inset-0 bg-slate-900/90 backdrop-blur-md rounded-xl flex flex-col items-center justify-center p-6 text-center z-20 border-2 border-indigo-500/40">
+                    <div class="w-14 h-14 rounded-2xl bg-indigo-600/20 border border-indigo-500 flex items-center justify-center text-3xl mb-3">
+                        ⏸️
+                    </div>
+                    <h2 class="text-2xl font-extrabold text-white mb-1">Hra je pozastavena</h2>
+                    <p class="text-sm text-slate-300 mb-6">Čísla jsou skrytá, aby časomíra zůstala spravedlivá.</p>
+                    <button id="resume-btn" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl shadow-lg transition flex items-center gap-2">
+                        <span>▶️</span> Pokračovat ve hře
+                    </button>
+                </div>
+            </div>
+
+            <!-- Pravá část: Nástroje a Číselná klávesnice -->
+            <div class="w-full max-w-[500px] lg:max-w-[320px] flex flex-col gap-4">
+
+                <!-- Akční tlačítka: Zpět, Guma, Poznámky, Nápověda -->
+                <div class="grid grid-cols-4 gap-2">
+                    <button id="undo-btn" class="flex flex-col items-center justify-center py-3 px-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 shadow-sm transition active:scale-95">
+                        <span class="text-xl mb-1">↩️</span>
+                        <span class="text-xs font-bold">Zpět</span>
+                    </button>
+
+                    <button id="erase-btn" class="flex flex-col items-center justify-center py-3 px-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 shadow-sm transition active:scale-95">
+                        <span class="text-xl mb-1">🧹</span>
+                        <span class="text-xs font-bold">Guma</span>
+                    </button>
+
+                    <button id="notes-btn" class="relative flex flex-col items-center justify-center py-3 px-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 shadow-sm transition active:scale-95">
+                        <span id="notes-badge" class="absolute top-1.5 right-1.5 text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                            VYP
+                        </span>
+                        <span class="text-xl mb-1">✏️</span>
+                        <span class="text-xs font-bold">Poznámky</span>
+                    </button>
+
+                    <button id="hint-btn" class="relative flex flex-col items-center justify-center py-3 px-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 shadow-sm transition active:scale-95">
+                        <span id="hints-badge" class="absolute top-1.5 right-1.5 text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-indigo-100 dark:bg-indigo-900/80 text-indigo-700 dark:text-indigo-300">
+                            3
+                        </span>
+                        <span class="text-xl mb-1">💡</span>
+                        <span class="text-xs font-bold">Nápověda</span>
+                    </button>
+                </div>
+
+                <!-- Číselná klávesnice 1-9 se zbývajícím počtem -->
+                <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 rounded-2xl shadow-sm">
+                    <div class="flex items-center justify-between mb-2 px-1">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Číselná klávesnice</span>
+                        <span id="mode-indicator-text" class="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">Režim: Finální číslo</span>
+                    </div>
+                    <div id="numpad-grid" class="grid grid-cols-9 lg:grid-cols-3 gap-1.5 sm:gap-2">
+                        <!-- Tlačítka 1-9 se vygenerují dynamicky -->
+                    </div>
+                </div>
+
+                <!-- Tlačítko Nová hra -->
+                <button id="new-game-btn" class="w-full py-3.5 px-4 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] text-white font-bold rounded-2xl shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2">
+                    <span>✨</span> Nová hra
+                </button>
+
+                <!-- Rychlá nápověda klávesových zkratek -->
+                <div class="hidden lg:block bg-slate-100/80 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3.5 text-xs text-slate-500 dark:text-slate-400 space-y-1">
+                    <div class="font-bold text-slate-700 dark:text-slate-300 mb-1">⌨️ Ovládání klávesnicí:</div>
+                    <div>• <span class="font-semibold">Šipky</span> – pohyb po mřížce</div>
+                    <div>• <span class="font-semibold">1–9</span> – vložení čísla nebo poznámky</div>
+                    <div>• <span class="font-semibold">N</span> – zapnout/vypnout režim Poznámky</div>
+                    <div>• <span class="font-semibold">Backspace / Delete</span> – smazat políčko</div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- MODÁLNÍ OKNO: KONEC HRY (3 CHYBY) -->
+    <div id="gameover-modal" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl">
+            <div class="w-14 h-14 rounded-2xl bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center text-3xl mx-auto mb-3">
+                ❌
+            </div>
+            <h3 class="text-xl font-extrabold mb-1">Dosáhl jsi 3 chyb!</h3>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mb-6">Nevadí, chceš zkusit druhou šanci v této hře, nebo začít úplně nové Sudoku?</p>
+            <div class="flex flex-col gap-2.5">
+                <button id="second-chance-btn" class="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl transition">
+                    Druhá šance (pokračovat)
+                </button>
+                <button id="restart-after-loss-btn" class="w-full py-3 px-4 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 font-semibold rounded-xl transition">
+                    Začít novou hru
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODÁLNÍ OKNO: VÝHRA (OSLAVNÁ OBRAZOVKA) -->
+    <div id="win-modal" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div id="win-card" class="relative overflow-hidden bg-white dark:bg-slate-900 border-2 border-emerald-500 rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center shadow-2xl">
+            <div id="confetti-container" class="pointer-events-none absolute inset-0 overflow-hidden"></div>
+            <div class="w-16 h-16 rounded-2xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-4xl mx-auto mb-3 shadow-inner">
+                🏆
+            </div>
+            <h3 class="text-2xl font-extrabold mb-1">Skvělá práce!</h3>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mb-5">Úspěšně jsi vyřešil celé Sudoku!</p>
+
+            <div class="grid grid-cols-3 gap-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 mb-6">
+                <div>
+                    <div class="text-[11px] text-slate-400 font-semibold">Obtížnost</div>
+                    <div id="win-diff-stat" class="text-sm font-extrabold text-indigo-600 dark:text-indigo-400">Lehká</div>
+                </div>
+                <div>
+                    <div class="text-[11px] text-slate-400 font-semibold">Čas</div>
+                    <div id="win-time-stat" class="text-sm font-extrabold font-mono">02:15</div>
+                </div>
+                <div>
+                    <div class="text-[11px] text-slate-400 font-semibold">Chyby</div>
+                    <div id="win-mistakes-stat" class="text-sm font-extrabold">0 / 3</div>
+                </div>
+            </div>
+
+            <button id="win-new-game-btn" class="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shadow-lg shadow-emerald-600/25 transition">
+                Hrát další Sudoku
+            </button>
+        </div>
+    </div>
+
+    <!-- TOAST NOTIFIKACE -->
+    <div id="toast-container" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none w-[90%] max-w-sm"></div>
+
+    <script>
+        // =========================================================================
+        // 1. GENERÁTOR JEDNOZNAČNĚ ŘEŠITELNÝCH SUDOKU MŘÍŽEK
+        // =========================================================================
+        const DIFFICULTIES = {
+            easy:   { label: 'Lehká',   clues: 42 },
+            medium: { label: 'Střední', clues: 34 },
+            hard:   { label: 'Těžká',   clues: 28 },
+            expert: { label: 'Expert',  clues: 23 }
+        };
+
+        class SudokuGenerator {
+            constructor() {
+                this.grid = Array.from({ length: 9 }, () => Array(9).fill(0));
+            }
+
+            // Vytvoří kompletní platné řešení + zadání s garantovaným jediným řešením
+            generate(difficultyKey) {
+                const targetClues = DIFFICULTIES[difficultyKey].clues;
+                this.grid = Array.from({ length: 9 }, () => Array(9).fill(0));
+                this.fillGrid();
+
+                const solution = this.grid.map(row => [...row]);
+                const puzzle = this.grid.map(row => [...row]);
+
+                // Náhodné pořadí všech 81 políček pro odebírání čísel
+                const positions = [];
+                for (let r = 0; r < 9; r++) {
+                    for (let c = 0; c < 9; c++) {
+                        positions.push([r, c]);
+                    }
+                }
+                this.shuffle(positions);
+
+                let currentClues = 81;
+                for (const [r, c] of positions) {
+                    if (currentClues <= targetClues) break;
+
+                    const backup = puzzle[r][c];
+                    puzzle[r][c] = 0;
+
+                    // Ověříme, že mřížka má stále přesně jedno řešení
+                    const copyForCheck = puzzle.map(row => [...row]);
+                    if (this.countSolutions(copyForCheck, 2) !== 1) {
+                        puzzle[r][c] = backup; // Vrátíme zpět, jinak by nebylo jednoznačné
+                    } else {
+                        currentClues--;
+                    }
+                }
+
+                return { puzzle, solution };
+            }
+
+            fillGrid() {
+                const empty = this.findEmpty(this.grid);
+                if (!empty) return true;
+
+                const [row, col] = empty;
+                const nums = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+                this.shuffle(nums);
+
+                for (const num of nums) {
+                    if (this.isSafe(this.grid, row, col, num)) {
+                        this.grid[row][col] = num;
+                        if (this.fillGrid()) return true;
+                        this.grid[row][col] = 0;
+                    }
+                }
+                return false;
+            }
+
+            // Počítá počet řešení (zastaví se na limitu 2 pro rychlost)
+            countSolutions(board, limit) {
+                const empty = this.findEmpty(board);
+                if (!empty) return 1;
+
+                const [row, col] = empty;
+                let count = 0;
+
+                for (let num = 1; num <= 9; num++) {
+                    if (this.isSafe(board, row, col, num)) {
+                        board[row][col] = num;
+                        count += this.countSolutions(board, limit);
+                        board[row][col] = 0;
+                        if (count >= limit) return count;
+                    }
+                }
+                return count;
+            }
+
+            findEmpty(board) {
+                for (let r = 0; r < 9; r++) {
+                    for (let c = 0; c < 9; c++) {
+                        if (board[r][c] === 0) return [r, c];
+                    }
+                }
+                return null;
+            }
+
+            isSafe(board, row, col, num) {
+                for (let i = 0; i < 9; i++) {
+                    if (board[row][i] === num) return false;
+                    if (board[i][col] === num) return false;
+                }
+                const boxRow = Math.floor(row / 3) * 3;
+                const boxCol = Math.floor(col / 3) * 3;
+                for (let r = 0; r < 3; r++) {
+                    for (let c = 0; c < 3; c++) {
+                        if (board[boxRow + r][boxCol + c] === num) return false;
+                    }
+                }
+                return true;
+            }
+
+            shuffle(arr) {
+                for (let i = arr.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [arr[i], arr[j]] = [arr[j], arr[i]];
+                }
+            }
+        }
+
+        // =========================================================================
+        // 2. ZVUKOVÉ EFEKTY (Web Audio API)
+        // =========================================================================
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        function playSound(type) {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                const now = audioCtx.currentTime;
+
+                if (type === 'click') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(420, now);
+                    gain.gain.setValueAtTime(0.08, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+                    osc.start(now);
+                    osc.stop(now + 0.04);
+                } else if (type === 'place') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(520, now);
+                    osc.frequency.exponentialRampToValueAtTime(680, now + 0.08);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+                    osc.start(now);
+                    osc.stop(now + 0.08);
+                } else if (type === 'error') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(190, now);
+                    osc.frequency.linearRampToValueAtTime(130, now + 0.18);
+                    gain.gain.setValueAtTime(0.16, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+                    osc.start(now);
+                    osc.stop(now + 0.18);
+                } else if (type === 'complete') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(523.25, now);
+                    osc.frequency.setValueAtTime(659.25, now + 0.08);
+                    osc.frequency.setValueAtTime(783.99, now + 0.16);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+                    osc.start(now);
+                    osc.stop(now + 0.32);
+                } else if (type === 'win') {
+                    const notes = [523.25, 659.25, 783.99, 1046.5];
+                    notes.forEach((freq, idx) => {
+                        const o = audioCtx.createOscillator();
+                        const g = audioCtx.createGain();
+                        o.connect(g);
+                        g.connect(audioCtx.destination);
+                        o.type = 'triangle';
+                        o.frequency.setValueAtTime(freq, now + idx * 0.1);
+                        g.gain.setValueAtTime(0.16, now + idx * 0.1);
+                        g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.1 + 0.3);
+                        o.start(now + idx * 0.1);
+                        o.stop(now + idx * 0.1 + 0.3);
+                    });
+                }
+            } catch (e) {}
+        }
+
+        // =========================================================================
+        // 3. STAV HRY A LOGIKA
+        // =========================================================================
+        const generator = new SudokuGenerator();
+        let currentDifficulty = 'easy';
+        let initialBoard = [];   // Původní zadaná čísla (neměnná)
+        let solutionBoard = [];  // Správné řešení
+        let board = [];          // Aktuální stav mřížky
+        let notes = [];          // 9x9 pole objektů Set() pro poznámky
+        let selected = { row: 0, col: 0 };
+        let notesMode = false;
+        let mistakes = 0;
+        const maxMistakes = 3;
+        let hintsLeft = 3;
+        let historyStack = [];
+        let timerSeconds = 0;
+        let timerInterval = null;
+        let isPaused = false;
+        let isGameFinished = false;
+        let animatedCells = new Set(); // Pro vlnovou animaci dokončení
+
+        function showToast(msg) {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            el.className = 'bg-slate-800 dark:bg-slate-700 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl shadow-lg text-center transition-all duration-300 opacity-0 translate-y-2';
+            el.textContent = msg;
+            container.appendChild(el);
+            requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-2'));
+            setTimeout(() => {
+                el.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => el.remove(), 300);
+            }, 2500);
+        }
+
+        function startNewGame(diff = currentDifficulty) {
+            currentDifficulty = diff;
+            const generated = generator.generate(diff);
+            initialBoard = generated.puzzle.map(r => [...r]);
+            solutionBoard = generated.solution.map(r => [...r]);
+            board = generated.puzzle.map(r => [...r]);
+            notes = Array.from({ length: 9 }, () => Array.from({ length: 9 }, () => new Set()));
+
+            mistakes = 0;
+            hintsLeft = 3;
+            historyStack = [];
+            timerSeconds = 0;
+            isPaused = false;
+            isGameFinished = false;
+            animatedCells.clear();
+
+            // Vybereme první prázdné políčko (nebo [0,0])
+            selected = { row: 0, col: 0 };
+            outer: for (let r = 0; r < 9; r++) {
+                for (let c = 0; c < 9; c++) {
+                    if (board[r][c] === 0) {
+                        selected = { row: r, col: c };
+                        break outer;
+                    }
+                }
+            }
+
+            document.getElementById('pause-overlay').classList.add('hidden');
+            document.getElementById('gameover-modal').classList.add('hidden');
+            document.getElementById('win-modal').classList.add('hidden');
+
+            updateDifficultyButtons();
+            updateStatsUI();
+            startTimer();
+            renderGrid();
+            renderNumpad();
+        }
+
+        function startTimer() {
+            if (timerInterval) clearInterval(timerInterval);
+            updateTimerDisplay();
+            timerInterval = setInterval(() => {
+                if (!isPaused && !isGameFinished) {
+                    timerSeconds++;
+                    updateTimerDisplay();
+                }
+            }, 1000);
+        }
+
+        function formatTime(sec) {
+            const m = Math.floor(sec / 60).toString().padStart(2, '0');
+            const s = (sec % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+        }
+
+        function updateTimerDisplay() {
+            document.getElementById('timer-display').textContent = formatTime(timerSeconds);
+        }
+
+        function updateStatsUI() {
+            const mistakesEl = document.getElementById('mistakes-display');
+            mistakesEl.textContent = `${mistakes} / ${maxMistakes}`;
+            mistakesEl.className = mistakes >= 2
+                ? 'font-extrabold text-rose-600 dark:text-rose-400'
+                : 'font-extrabold text-slate-800 dark:text-slate-100';
+
+            document.getElementById('hints-badge').textContent = hintsLeft;
+            const hintBtn = document.getElementById('hint-btn');
+            if (hintsLeft <= 0) {
+                hintBtn.classList.add('opacity-50');
+            } else {
+                hintBtn.classList.remove('opacity-50');
+            }
+
+            const notesBtn = document.getElementById('notes-btn');
+            const notesBadge = document.getElementById('notes-badge');
+            const modeText = document.getElementById('mode-indicator-text');
+            if (notesMode) {
+                notesBtn.classList.add('border-indigo-500', 'bg-indigo-50', 'dark:bg-indigo-950/60');
+                notesBadge.textContent = 'ZAP';
+                notesBadge.className = 'absolute top-1.5 right-1.5 text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-indigo-600 text-white';
+                modeText.textContent = 'Režim: Poznámky (tužka)';
+            } else {
+                notesBtn.classList.remove('border-indigo-500', 'bg-indigo-50', 'dark:bg-indigo-950/60');
+                notesBadge.textContent = 'VYP';
+                notesBadge.className = 'absolute top-1.5 right-1.5 text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300';
+                modeText.textContent = 'Režim: Finální číslo';
+            }
+        }
+
+        function updateDifficultyButtons() {
+            document.querySelectorAll('.diff-btn').forEach(btn => {
+                if (btn.dataset.diff === currentDifficulty) {
+                    btn.className = 'diff-btn flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition bg-indigo-600 text-white shadow-sm';
+                } else {
+                    btn.className = 'diff-btn flex-1 sm:flex-none px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition';
+                }
+            });
+        }
+
+        // Uložení stavu do historie pro funkci Zpět (Undo)
+        function saveHistory() {
+            historyStack.push({
+                board: board.map(r => [...r]),
+                notes: notes.map(r => r.map(set => new Set(set)))
+            });
+            if (historyStack.length > 50) historyStack.shift();
+        }
+
+        function undoMove() {
+            if (isPaused || isGameFinished) return;
+            if (historyStack.length === 0) {
+                showToast('Není co vrátit zpět.');
+                return;
+            }
+            const prev = historyStack.pop();
+            board = prev.board;
+            notes = prev.notes;
+            playSound('click');
+            renderGrid();
+            renderNumpad();
+        }
+
+        // Vložení čísla nebo poznámky do vybraného políčka
+        function handleNumberInput(num) {
+            if (isPaused || isGameFinished || !selected) return;
+            const { row, col } = selected;
+
+            // Původní předvyplněné políčko nelze měnit
+            if (initialBoard[row][col] !== 0) {
+                showToast('Toto výchozí číslo nelze změnit.');
+                return;
+            }
+
+            // Pokud už je v políčku správné číslo, nenecháme ho přepsat omylem
+            if (board[row][col] === solutionBoard[row][col]) {
+                return;
+            }
+
+            saveHistory();
+
+            // Režim Poznámky (tužka)
+            if (notesMode) {
+                if (board[row][col] !== 0) {
+                    board[row][col] = 0; // Vyčistíme případné chybné číslo
+                }
+                if (notes[row][col].has(num)) {
+                    notes[row][col].delete(num);
+                } else {
+                    notes[row][col].add(num);
+                }
+                playSound('click');
+                renderGrid();
+                return;
+            }
+
+            // Režim Finální číslo
+            if (board[row][col] === num) {
+                // Opakované zadání stejného čísla ho smaže
+                board[row][col] = 0;
+                playSound('click');
+                renderGrid();
+                renderNumpad();
+                return;
+            }
+
+            board[row][col] = num;
+            notes[row][col].clear();
+
+            // Kontrola správnosti oproti řešení
+            if (num === solutionBoard[row][col]) {
+                // Automaticky odmažeme tuto číslici z poznámek v řádku, sloupci a 3x3 bloku
+                removeNoteFromPeers(row, col, num);
+
+                // Zkontrolujeme, zda se právě dokončil celý řádek, sloupec nebo 3x3 blok
+                const completedSomething = triggerCompletionAnimations(row, col);
+                if (!completedSomething) {
+                    playSound('place');
+                }
+
+                renderGrid();
+                renderNumpad();
+                checkWinCondition();
+            } else {
+                // Chybný tah
+                mistakes++;
+                playSound('error');
+                updateStatsUI();
+                renderGrid(true); // true = zatřást chybnou buňkou
+
+                if (mistakes >= maxMistakes) {
+                    isGameFinished = true;
+                    setTimeout(() => {
+                        document.getElementById('gameover-modal').classList.remove('hidden');
+                    }, 350);
+                }
+            }
+        }
+
+        function removeNoteFromPeers(row, col, num) {
+            for (let i = 0; i < 9; i++) {
+                notes[row][i].delete(num);
+                notes[i][col].delete(num);
+            }
+            const boxRow = Math.floor(row / 3) * 3;
+            const boxCol = Math.floor(col / 3) * 3;
+            for (let r = 0; r < 3; r++) {
+                for (let c = 0; c < 3; c++) {
+                    notes[boxRow + r][boxCol + c].delete(num);
+                }
+            }
+        }
+
+        function triggerCompletionAnimations(row, col) {
+            animatedCells.clear();
+            let completed = false;
+
+            // 1. Kontrola řádku
+            let rowComplete = true;
+            for (let c = 0; c < 9; c++) {
+                if (board[row][c] !== solutionBoard[row][c]) rowComplete = false;
+            }
+            if (rowComplete) {
+                completed = true;
+                for (let c = 0; c < 9; c++) animatedCells.add(`${row}-${c}`);
+            }
+
+            // 2. Kontrola sloupce
+            let colComplete = true;
+            for (let r = 0; r < 9; r++) {
+                if (board[r][col] !== solutionBoard[r][col]) colComplete = false;
+            }
+            if (colComplete) {
+                completed = true;
+                for (let r = 0; r < 9; r++) animatedCells.add(`${r}-${col}`);
+            }
+
+            // 3. Kontrola 3x3 bloku
+            const boxRow = Math.floor(row / 3) * 3;
+            const boxCol = Math.floor(col / 3) * 3;
+            let boxComplete = true;
+            for (let r = 0; r < 3; r++) {
+                for (let c = 0; c < 3; c++) {
+                    if (board[boxRow + r][boxCol + c] !== solutionBoard[boxRow + r][boxCol + c]) {
+                        boxComplete = false;
+                    }
+                }
+            }
+            if (boxComplete) {
+                completed = true;
+                for (let r = 0; r < 3; r++) {
+                    for (let c = 0; c < 3; c++) {
+                        animatedCells.add(`${boxRow + r}-${boxCol + c}`);
+                    }
+                }
+            }
+
+            if (completed) {
+                playSound('complete');
+                setTimeout(() => animatedCells.clear(), 650);
+            }
+            return completed;
+        }
+
+        function eraseSelectedCell() {
+            if (isPaused || isGameFinished || !selected) return;
+            const { row, col } = selected;
+            if (initialBoard[row][col] !== 0) return;
+            if (board[row][col] === solutionBoard[row][col]) return;
+
+            if (board[row][col] !== 0 || notes[row][col].size > 0) {
+                saveHistory();
+                board[row][col] = 0;
+                notes[row][col].clear();
+                playSound('click');
+                renderGrid();
+                renderNumpad();
+            }
+        }
+
+        function useHint() {
+            if (isPaused || isGameFinished || !selected) return;
+            if (hintsLeft <= 0) {
+                showToast('Vyčerpal jsi všechny 3 nápovědy v této hře.');
+                return;
+            }
+
+            let targetRow = selected.row;
+            let targetCol = selected.col;
+
+            // Pokud je vybrané políčko už správně vyplněné, najdeme nejbližší nevyplněné
+            if (board[targetRow][targetCol] === solutionBoard[targetRow][targetCol]) {
+                let found = false;
+                for (let r = 0; r < 9 && !found; r++) {
+                    for (let c = 0; c < 9 && !found; c++) {
+                        if (board[r][c] !== solutionBoard[r][c]) {
+                            targetRow = r;
+                            targetCol = c;
+                            selected = { row: r, col: c };
+                            found = true;
+                        }
+                    }
+                }
+                if (!found) return;
+            }
+
+            saveHistory();
+            hintsLeft--;
+            const correctNum = solutionBoard[targetRow][targetCol];
+            board[targetRow][targetCol] = correctNum;
+            notes[targetRow][targetCol].clear();
+            removeNoteFromPeers(targetRow, targetCol, correctNum);
+
+            const completedSomething = triggerCompletionAnimations(targetRow, targetCol);
+            if (!completedSomething) playSound('place');
+
+            updateStatsUI();
+            renderGrid();
+            renderNumpad();
+            checkWinCondition();
+        }
+
+        function checkWinCondition() {
+            for (let r = 0; r < 9; r++) {
+                for (let c = 0; c < 9; c++) {
+                    if (board[r][c] !== solutionBoard[r][c]) return;
+                }
+            }
+
+            // Celé Sudoku je správně vyplněné!
+            isGameFinished = true;
+            playSound('win');
+
+            document.getElementById('win-diff-stat').textContent = DIFFICULTIES[currentDifficulty].label;
+            document.getElementById('win-time-stat').textContent = formatTime(timerSeconds);
+            document.getElementById('win-mistakes-stat').textContent = `${mistakes} / ${maxMistakes}`;
+
+            spawnConfetti();
+            setTimeout(() => {
+                document.getElementById('win-modal').classList.remove('hidden');
+            }, 450);
+        }
+
+        function spawnConfetti() {
+            const container = document.getElementById('confetti-container');
+            container.innerHTML = '';
+            const colors = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4'];
+            for (let i = 0; i < 42; i++) {
+                const piece = document.createElement('div');
+                piece.className = 'confetti-piece';
+                piece.style.left = `${Math.random() * 100}%`;
+                piece.style.backgroundColor = colors[i % colors.length];
+                piece.style.animationDelay = `${Math.random() * 0.6}s`;
+                container.appendChild(piece);
+            }
+        }
+
+        // =========================================================================
+        // 4. VYKRESLOVÁNÍ MŘÍŽKY A ČÍSELNÉ KLÁVESNICE
+        // =========================================================================
+        function renderGrid(shakeSelectedError = false) {
+            const gridEl = document.getElementById('sudoku-grid');
+            gridEl.innerHTML = '';
+
+            const selVal = selected ? board[selected.row][selected.col] : 0;
+            const selBoxRow = selected ? Math.floor(selected.row / 3) : -1;
+            const selBoxCol = selected ? Math.floor(selected.col / 3) : -1;
+
+            for (let r = 0; r < 9; r++) {
+                for (let c = 0; c < 9; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'sudoku-cell';
+                    cell.dataset.row = r;
+                    cell.dataset.col = c;
+
+                    const val = board[r][c];
+                    const isInitial = initialBoard[r][c] !== 0;
+                    const isError = val !== 0 && val !== solutionBoard[r][c];
+                    const isSelected = selected && selected.row === r && selected.col === c;
+                    const isPeer = selected && !isSelected && (
+                        selected.row === r ||
+                        selected.col === c ||
+                        (Math.floor(r / 3) === selBoxRow && Math.floor(c / 3) === selBoxCol)
+                    );
+                    const isSameNumber = selVal !== 0 && val === selVal && !isSelected;
+
+                    // Pozadí políčka podle stavu zvýraznění
+                    if (isSelected) {
+                        cell.classList.add('bg-indigo-200', 'dark:bg-indigo-800/80');
+                    } else if (isError) {
+                        cell.classList.add('bg-rose-100', 'dark:bg-rose-950/80');
+                    } else if (isSameNumber) {
+                        cell.classList.add('bg-indigo-100', 'dark:bg-indigo-900/60');
+                    } else if (isPeer) {
+                        cell.classList.add('bg-slate-100', 'dark:bg-slate-800/70');
+                    } else {
+                        cell.classList.add('bg-white', 'dark:bg-slate-900');
+                    }
+
+                    if (animatedCells.has(`${r}-${c}`)) {
+                        cell.classList.add('cell-wave');
+                    }
+
+                    if (shakeSelectedError && isSelected) {
+                        cell.classList.add('cell-error-shake');
+                    }
+
+                    // Obsah buňky: buď velké číslo, nebo mřížka poznámek 1-9
+                    if (val !== 0) {
+                        const numSpan = document.createElement('span');
+                        numSpan.textContent = val;
+                        numSpan.className = 'text-xl sm:text-2xl md:text-3xl leading-none ';
+
+                        if (isInitial) {
+                            numSpan.className += 'font-extrabold text-slate-900 dark:text-slate-100';
+                        } else if (isError) {
+                            numSpan.className += 'font-bold text-rose-600 dark:text-rose-400';
+                        } else {
+                            numSpan.className += 'font-bold text-indigo-600 dark:text-indigo-400';
+                        }
+                        cell.appendChild(numSpan);
+                    } else if (notes[r][c].size > 0) {
+                        const notesGrid = document.createElement('div');
+                        notesGrid.className = 'notes-grid';
+                        for (let n = 1; n <= 9; n++) {
+                            const nCell = document.createElement('div');
+                            nCell.className = 'note-num';
+                            if (notes[r][c].has(n)) {
+                                nCell.textContent = n;
+                                if (selVal === n) {
+                                    nCell.classList.add('text-indigo-600', 'dark:text-indigo-300', 'font-extrabold');
+                                } else {
+                                    nCell.classList.add('text-slate-500', 'dark:text-slate-400');
+                                }
+                            }
+                            notesGrid.appendChild(nCell);
+                        }
+                        cell.appendChild(notesGrid);
+                    }
+
+                    cell.addEventListener('click', () => {
+                        if (isPaused || isGameFinished) return;
+                        selected = { row: r, col: c };
+                        renderGrid();
+                    });
+
+                    gridEl.appendChild(cell);
+                }
+            }
+        }
+
+        function renderNumpad() {
+            const numpadEl = document.getElementById('numpad-grid');
+            numpadEl.innerHTML = '';
+
+            // Spočítáme, kolikrát je každá číslice (1-9) již správně umístěna
+            const counts = Array(10).fill(0);
+            for (let r = 0; r < 9; r++) {
+                for (let c = 0; c < 9; c++) {
+                    const v = board[r][c];
+                    if (v !== 0 && v === solutionBoard[r][c]) {
+                        counts[v]++;
+                    }
+                }
+            }
+
+            for (let num = 1; num <= 9; num++) {
+                const remaining = 9 - counts[num];
+                const btn = document.createElement('button');
+                const isCompleted = remaining <= 0;
+
+                btn.className = `flex flex-col items-center justify-center py-2 sm:py-2.5 px-1 rounded-xl border transition active:scale-95 ${
+                    isCompleted
+                        ? 'opacity-35 bg-slate-100 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 cursor-default'
+                        : 'bg-slate-50 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-indigo-950/60 border-slate-200 dark:border-slate-700 hover:border-indigo-400 shadow-sm'
+                }`;
+
+                btn.innerHTML = `
+                    <span class="text-lg sm:text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 leading-tight">${num}</span>
+                    <span class="text-[10px] font-semibold text-slate-400 dark:text-slate-500 leading-none mt-0.5">${isCompleted ? '✓' : remaining}</span>
+                `;
+
+                btn.addEventListener('click', () => {
+                    if (!isCompleted || notesMode) {
+                        handleNumberInput(num);
+                    }
+                });
+
+                numpadEl.appendChild(btn);
+            }
+        }
+
+        // =========================================================================
+        // 5. OVLÁDÁNÍ TLAČÍTKY A KLÁVESNICÍ
+        // =========================================================================
+        // Výběr obtížnosti
+        document.querySelectorAll('.diff-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                startNewGame(btn.dataset.diff);
+            });
+        });
+
+        document.getElementById('new-game-btn').addEventListener('click', () => startNewGame(currentDifficulty));
+        document.getElementById('undo-btn').addEventListener('click', undoMove);
+        document.getElementById('erase-btn').addEventListener('click', eraseSelectedCell);
+        document.getElementById('hint-btn').addEventListener('click', useHint);
+
+        document.getElementById('notes-btn').addEventListener('click', () => {
+            if (isPaused || isGameFinished) return;
+            notesMode = !notesMode;
+            playSound('click');
+            updateStatsUI();
+        });
+
+        // Pauza / Pokračovat
+        document.getElementById('pause-btn').addEventListener('click', () => {
+            if (isGameFinished) return;
+            isPaused = true;
+            document.getElementById('pause-overlay').classList.remove('hidden');
+        });
+
+        document.getElementById('resume-btn').addEventListener('click', () => {
+            isPaused = false;
+            document.getElementById('pause-overlay').classList.add('hidden');
+        });
+
+        // Druhá šance po 3 chybách
+        document.getElementById('second-chance-btn').addEventListener('click', () => {
+            mistakes = 2; // Vrátíme na 2/3, hráč má poslední pokus
+            isGameFinished = false;
+            document.getElementById('gameover-modal').classList.add('hidden');
+            updateStatsUI();
+            showToast('Máš druhou šanci! Pozor na poslední chybu.');
+        });
+
+        document.getElementById('restart-after-loss-btn').addEventListener('click', () => {
+            startNewGame(currentDifficulty);
+        });
+
+        document.getElementById('win-new-game-btn').addEventListener('click', () => {
+            startNewGame(currentDifficulty);
+        });
+
+        // Přepínač zvuku
+        document.getElementById('sound-btn').addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+        });
+
+        // Přepínač světlý / tmavý režim
+        document.getElementById('theme-btn').addEventListener('click', () => {
+            const htmlEl = document.documentElement;
+            const isDark = htmlEl.classList.toggle('dark');
+            document.getElementById('theme-icon').textContent = isDark ? '☀️' : '🌙';
+            document.getElementById('theme-label').textContent = isDark ? 'Světlý režim' : 'Tmavý režim';
+        });
+
+        // Klávesnice (šipky, 1-9, Backspace/Delete, N)
+        document.addEventListener('keydown', (e) => {
+            if (isPaused || isGameFinished) return;
+
+            if (e.key >= '1' && e.key <= '9') {
+                e.preventDefault();
+                handleNumberInput(parseInt(e.key, 10));
+            } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') {
+                e.preventDefault();
+                eraseSelectedCell();
+            } else if (e.key.toLowerCase() === 'n') {
+                e.preventDefault();
+                notesMode = !notesMode;
+                playSound('click');
+                updateStatsUI();
+            } else if (e.key.toLowerCase() === 'z' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                undoMove();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                selected.row = (selected.row + 8) % 9;
+                renderGrid();
+            } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                selected.row = (selected.row + 1) % 9;
+                renderGrid();
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                selected.col = (selected.col + 8) % 9;
+                renderGrid();
+            } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                selected.col = (selected.col + 1) % 9;
+                renderGrid();
+            }
+        });
+
+        // Spuštění první hry při načtení
+        window.addEventListener('load', () => {
+            startNewGame('easy');
+        });
+    </script>
+</body>
+</html>
